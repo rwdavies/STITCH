@@ -114,6 +114,37 @@ test_that("can load and split into rare and common", {
 })
 
 
+test_that("reference VCF readers return R types with consistent lengths", {
+
+    ## the readers accumulate in std::vector and convert once at the end;
+    ## pin the R types and per-site lengths the R side relies on
+    region <- paste0(chr, ":", 100, "-", 1100)
+    vcffile <- refpack$reference_vcf_file
+
+    out <- Rcpp_get_hap_info_from_vcf(vcffile = vcffile, af_cutoff = 0.01, region = region)
+    expect_type(out[["snp_is_common"]], "logical")
+    expect_type(out[["pos"]][["POS"]], "integer")
+    expect_type(out[["pos"]][["REF"]], "character")
+    expect_type(out[["pos"]][["ALT"]], "character")
+    expect_equal(length(out[["snp_is_common"]]), nrow(out[["pos"]]))
+    expect_equal(nrow(out[["ref_alleleCount"]]), nrow(out[["pos"]]))
+    expect_false(is.unsorted(out[["pos"]][["POS"]], strictly = TRUE))
+
+    pos_only <- get_pos_from_reference_vcf(vcffile)
+    expect_type(pos_only[["pos"]], "integer")
+    expect_gte(length(pos_only[["pos"]]), nrow(out[["pos"]])) ## all sites vs region-limited, SNP-filtered sites
+
+    rhb <- get_rhb_from_vcf(vcffile, region)
+    expect_type(rhb[["pos"]], "integer")
+    expect_type(rhb[["hapRowsum"]], "double")
+    expect_type(rhb[["ref"]], "character")
+    expect_equal(length(rhb[["hapRowsum"]]), length(rhb[["pos"]]))
+    expect_equal(length(rhb[["ref"]]), length(rhb[["pos"]]))
+    expect_equal(length(rhb[["alt"]]), length(rhb[["pos"]]))
+
+})
+
+
 
 test_that("speed check", {
 

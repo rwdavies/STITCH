@@ -19,8 +19,8 @@ List get_rhb_from_vcf(std::string vcffile, std::string region, std::string sampl
     BcfRecord var(br.header);
     int nhaps = br.nsamples * 2;
     int nsnps = 0;
-    NumericVector rowsum;
-    IntegerVector pos;
+    vector<double> rowsum;
+    vector<int> pos;
     vector<bool> gt;
     vector<vector<bool>> X;
     vector<string> ref, alt;
@@ -69,8 +69,9 @@ List get_rhb_from_vcf(std::string vcffile, std::string region, std::string sampl
         }
     }
 
-    return List::create(Named("rhb") = rhb_t, Named("pos") = pos, Named("ref") = ref, Named("alt") = alt,
-                        Named("hapRowsum") = rowsum, Named("nhaps") = nhaps);
+    return List::create(Named("rhb") = rhb_t, Named("pos") = IntegerVector(pos.begin(), pos.end()), Named("ref") = ref,
+                        Named("alt") = alt, Named("hapRowsum") = NumericVector(rowsum.begin(), rowsum.end()),
+                        Named("nhaps") = nhaps);
 }
 
 //' @export
@@ -87,15 +88,17 @@ List Rcpp_get_hap_info_from_vcf(std::string vcffile,
     int nhaps = br.nsamples * 2;
     int nsnps = 0;
     int n_common_snps = 0;
-    IntegerVector L;
-    LogicalVector snp_is_common;
+    // Accumulate in std::vector: Rcpp vector push_back reallocates and copies the
+    // whole vector on every call, which made this reader O(n^2) in sites.
+    // Converted to R types once, at the end of the function.
+    vector<int> L;
+    vector<int> snp_is_common; // 0/1, becomes a LogicalVector at the end
     double local_af;
-    NumericVector count_af;
+    vector<double> count_af;
     vector<bool> gt;
     vector<vector<bool>> X;
     vector<vector<int>> rare_per_hap_info(nhaps);
-    // vector<string> ref, alt;
-    CharacterVector ref, alt;
+    vector<string> ref, alt;
 
     const int B = 32;
     int n_skipped = 0;
@@ -127,13 +130,13 @@ List Rcpp_get_hap_info_from_vcf(std::string vcffile,
         count_af.push_back(double(s));
         if(local_af >= af_cutoff)
         {
-            snp_is_common.push_back(true);
+            snp_is_common.push_back(1);
             n_common_snps++;
             X.push_back(gt);
         }
         else
         {
-            snp_is_common.push_back(false);
+            snp_is_common.push_back(0);
             // store the indices here
             for(int i = 0; i != gt.size(); ++i)
             {
@@ -177,20 +180,22 @@ List Rcpp_get_hap_info_from_vcf(std::string vcffile,
         }
     }
 
-    Rcpp::DataFrame pos = Rcpp::DataFrame::create(Rcpp::Named("POS") = clone(L), Rcpp::Named("REF") = clone(ref),
-                                                  Rcpp::Named("ALT") = clone(alt));
+    Rcpp::DataFrame pos = Rcpp::DataFrame::create(Rcpp::Named("POS") = IntegerVector(L.begin(), L.end()),
+                                                  Rcpp::Named("REF") = CharacterVector(ref.begin(), ref.end()),
+                                                  Rcpp::Named("ALT") = CharacterVector(alt.begin(), alt.end()));
 
     Rcpp::NumericMatrix ref_alleleCount(nsnps, 3);
     double nhapsd = double(nhaps);
     for(int is = 0; is < nsnps; is++)
     {
-        ref_alleleCount(is, 0) = count_af(is);
+        ref_alleleCount(is, 0) = count_af[is];
         ref_alleleCount(is, 1) = nhapsd;
     }
     ref_alleleCount.column(2) = ref_alleleCount.column(0) / ref_alleleCount.column(1);
 
     return List::create(Named("pos") = pos, Named("rhb_t") = rhb_t, Named("rare_per_hap_info") = rare_per_hap_info,
-                        Named("snp_is_common") = snp_is_common, Named("ref_alleleCount") = ref_alleleCount,
+                        Named("snp_is_common") = LogicalVector(snp_is_common.begin(), snp_is_common.end()),
+                        Named("ref_alleleCount") = ref_alleleCount,
                         Named("n_skipped") = n_skipped);
 }
 
@@ -198,7 +203,7 @@ List Rcpp_get_hap_info_from_vcf(std::string vcffile,
 // [[Rcpp::export]]
 List get_pos_from_reference_vcf(std::string vcffile, std::string region = "", std::string samples = "-")
 {
-    IntegerVector L;
+    vector<int> L; // see Rcpp_get_hap_info_from_vcf: std::vector avoids O(n^2) push_back
     int n_skipped = 0;
     BcfReader br(vcffile, region, samples);
     BcfRecord var(br.header);
@@ -206,5 +211,5 @@ List get_pos_from_reference_vcf(std::string vcffile, std::string region = "", st
         L.push_back(var.POS());
     }
   
-    return List::create(Named("pos") = L, Named("n_skipped") = n_skipped);
+    return List::create(Named("pos") = IntegerVector(L.begin(), L.end()), Named("n_skipped") = n_skipped);
 }
